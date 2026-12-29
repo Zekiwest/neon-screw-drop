@@ -1,0 +1,2 @@
+WenQuanYi Zen Hei (wqy-zenhei) Subset Font
+License: GPL v2.0 with Font Embedding Exception (permits bundling and embedding in documents/applications without infecting application code).
