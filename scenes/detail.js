@@ -238,7 +238,7 @@ export function createScene() {
     ctx.font = 'bold 19px ' + font;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(cabinetOpen ? '返回工坊' : '潮玩柜 16', cb.x + cb.w * 0.5, cb.y + cb.h * 0.5);
+    ctx.fillText(cabinetOpen ? '返回幻境' : '仙灵录 16', cb.x + cb.w * 0.5, cb.y + cb.h * 0.5);
     ctx.restore();
   }
 
@@ -258,7 +258,7 @@ export function createScene() {
       ctx.font = 'bold 20px ' + font;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('潮玩图鉴', b1.x + b1.w * 0.5, b1.y + b1.h * 0.5);
+      ctx.fillText('仙灵图鉴', b1.x + b1.w * 0.5, b1.y + b1.h * 0.5);
 
       const grad = ctx.createLinearGradient(b2.x, b2.y, b2.x + b2.w, b2.y + b2.h);
       grad.addColorStop(0, '#00f5d4');
@@ -377,7 +377,7 @@ export function createScene() {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(
-      '16关机关选关 · 已救潮玩 ' + app.store.state.rescuedToys.length + '/8 · 累计 ★' + totalStars + '/48',
+      '16关机关选关 · 已救仙灵 ' + app.store.state.rescuedToys.length + '/8 · 累计 ★' + totalStars + '/48',
       cx,
       metrics.cabTop + 22
     );

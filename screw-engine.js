@@ -2,14 +2,14 @@ import { DESIGN_W, DESIGN_H } from './safe-layout.js';
 import { TOTAL_LEVELS } from './cloud-progress.js';
 
 export const TOY_CATALOG = [
-  { id: 0, name: '赛博招财机甲猫', badge: '招财I型', accent: '#00f5d4' },
-  { id: 1, name: '星际宇航卡皮巴拉', badge: '深空II型', accent: '#ffd166' },
-  { id: 2, name: '幻彩冰晶小青龙', badge: '龙魂III型', accent: '#38bdf8' },
-  { id: 3, name: '流金暴富潮玩鸭', badge: '暴富IV型', accent: '#ffb703' },
-  { id: 4, name: '极光九尾机械狐', badge: '灵狐V型', accent: '#e879f9' },
-  { id: 5, name: '国潮霓虹醒狮', badge: '瑞狮VI型', accent: '#ff4d6d' },
-  { id: 6, name: '星河打碟柴犬', badge: '音浪VII型', accent: '#60a5fa' },
-  { id: 7, name: '翡翠鎏金功夫熊', badge: '宗师VIII型', accent: '#34d399' }
+  { id: 0, name: '星海人鱼公主·汐月', badge: '深海I章', accent: '#38bdf8', aura: '#0c3559' },
+  { id: 1, name: '鎏金发条精灵·艾莉娅', badge: '星械I章', accent: '#ffd166', aura: '#3b2812' },
+  { id: 2, name: '星穹小魔女·星萝', badge: '星穹II章', accent: '#c084fc', aura: '#291547' },
+  { id: 3, name: '云端飞天仙子·瑶光', badge: '仙阁II章', accent: '#34d399', aura: '#0d362d' },
+  { id: 4, name: '绯月狐仙少女·绯烟', badge: '绯月III章', accent: '#f472b6', aura: '#3d132c' },
+  { id: 5, name: '幻彩冰晶龙女·青璃', badge: '冰晶III章', accent: '#00f5d4', aura: '#0a363d' },
+  { id: 6, name: '蔷薇水晶舞者·克拉拉', badge: '蔷薇IV章', accent: '#fb7185', aura: '#3b1222' },
+  { id: 7, name: '九色琉璃仙鹿·灵瑶', badge: '蓬莱IV章', accent: '#fbbf24', aura: '#36250d' }
 ];
 
 export const SCREW_COLORS = [
@@ -27,6 +27,13 @@ const PLATE_TINTS = {
   emerald: { body: '#10b981', edge: '#6ee7b7', hi: '#ecfdf5', dark: '#022c22' },
   violet: { body: '#8b5cf6', edge: '#c4b5fd', hi: '#f5f3ff', dark: '#2e1065' }
 };
+
+const SCENE_IMAGE_PATHS = [
+  'assets/images/scene_0.jpg',
+  'assets/images/scene_1.jpg',
+  'assets/images/scene_2.jpg',
+  'assets/images/scene_3.jpg'
+];
 
 const TOY_IMAGE_PATHS = [
   'assets/images/toy_0.png',
@@ -282,7 +289,7 @@ export const LEVEL_BLUEPRINTS = [
 
 // --- Asset Cache ---
 const images = {
-  bg: null,
+  scenes: new Array(SCENE_IMAGE_PATHS.length).fill(null),
   toys: new Array(TOY_CATALOG.length).fill(null)
 };
 
@@ -313,8 +320,8 @@ export function initAssetLoader(onFirstReady, onAnyLoaded) {
     if (typeof repaintCallback === 'function') repaintCallback();
   }
 
-  loadImage('assets/images/workbench_bg.jpg', function (img) {
-    images.bg = img;
+  loadImage(SCENE_IMAGE_PATHS[0], function (img) {
+    images.scenes[0] = img;
     tickFirst();
   });
   loadImage(TOY_IMAGE_PATHS[0], function (img) {
@@ -326,6 +333,14 @@ export function initAssetLoader(onFirstReady, onAnyLoaded) {
 export function preloadRemainingToys() {
   if (restPreloaded) return;
   restPreloaded = true;
+  for (let s = 1; s < SCENE_IMAGE_PATHS.length; s++) {
+    (function (sIdx) {
+      loadImage(SCENE_IMAGE_PATHS[sIdx], function (img) {
+        images.scenes[sIdx] = img;
+        if (typeof repaintCallback === 'function') repaintCallback();
+      });
+    })(s);
+  }
   for (let i = 1; i < TOY_IMAGE_PATHS.length; i++) {
     (function (idx) {
       loadImage(TOY_IMAGE_PATHS[idx], function (img) {
@@ -1337,29 +1352,59 @@ export function roundRectPath(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+const CHAPTER_AMBIENCE = [
+  { top: '#091d36', bot: '#040914', mote: '#7dd3fc' },
+  { top: '#1c1638', bot: '#070712', mote: '#fde68a' },
+  { top: '#241236', bot: '#080510', mote: '#f9a8d4' },
+  { top: '#0d2629', bot: '#040a0f', mote: '#6ee7b7' }
+];
+
 export function drawFullBackground(ctx, canvas) {
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   const cw = canvas.width;
   const ch = canvas.height;
-  ctx.fillStyle = '#0b0f19';
+  const chapIdx = ((game.levelId / 4) | 0) % 4;
+  const amb = CHAPTER_AMBIENCE[chapIdx] || CHAPTER_AMBIENCE[0];
+
+  const baseG = ctx.createLinearGradient(0, 0, 0, ch);
+  baseG.addColorStop(0, amb.top);
+  baseG.addColorStop(1, amb.bot);
+  ctx.fillStyle = baseG;
   ctx.fillRect(0, 0, cw, ch);
 
-  if (images.bg && images.bg.width > 0) {
-    const iw = images.bg.width;
-    const ih = images.bg.height;
+  const bgImg = images.scenes[chapIdx] || images.scenes[0];
+  if (bgImg && bgImg.width > 0) {
+    const iw = bgImg.width;
+    const ih = bgImg.height;
     const s = Math.max(cw / iw, ch / ih);
     const dw = iw * s;
     const dh = ih * s;
-    ctx.drawImage(images.bg, (cw - dw) * 0.5, (ch - dh) * 0.5, dw, dh);
+    ctx.drawImage(bgImg, (cw - dw) * 0.5, (ch - dh) * 0.5, dw, dh);
   }
 
-  ctx.globalAlpha = 0.42;
-  const vg = ctx.createRadialGradient(cw * 0.5, ch * 0.48, cw * 0.22, cw * 0.5, ch * 0.5, ch * 0.72);
-  vg.addColorStop(0, '#101828');
-  vg.addColorStop(1, '#04070d');
+  // Soft center stage vignette so neon crystal plates and couture character gleam vividly
+  ctx.globalAlpha = 0.34;
+  const vg = ctx.createRadialGradient(cw * 0.5, ch * 0.48, cw * 0.18, cw * 0.5, ch * 0.5, ch * 0.76);
+  vg.addColorStop(0, '#0c1322');
+  vg.addColorStop(1, '#03050a');
   ctx.fillStyle = vg;
   ctx.fillRect(0, 0, cw, ch);
+
+  // Dreamy drifting starlight / firefly motes around the scene perimeter
+  ctx.fillStyle = amb.mote;
+  for (let i = 0; i < 14; i++) {
+    const seed = i * 1.73 + chapIdx * 0.9;
+    const mx = (0.08 + 0.84 * ((Math.sin(seed * 3.1) * 0.5 + 0.5))) * cw + Math.sin(game.timePhase * 0.7 + seed) * 16;
+    const my = (((seed * 0.19 + game.timePhase * 0.022) % 1) * ch);
+    const twinkle = 0.18 + 0.32 * (0.5 + 0.5 * Math.sin(game.timePhase * 2.3 + seed * 2.7));
+    const mr = (1.6 + (i % 3) * 1.1) * (cw / 720);
+    ctx.globalAlpha = twinkle;
+    ctx.beginPath();
+    ctx.arc(mx, my, mr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   ctx.restore();
 }
 
@@ -1667,12 +1712,13 @@ function drawAcrylicPlate(ctx, pl, scale, stCx, stCy) {
   const h = pl.thick;
   const r = pl.rad;
 
-  ctx.globalAlpha = 0.34 * pl.alpha;
+  ctx.globalAlpha = 0.28 * pl.alpha;
   ctx.fillStyle = '#020617';
   roundRectPath(ctx, -w * 0.5 + 3, -h * 0.5 + 10 + pl.layer * 3, w, h, r);
   ctx.fill();
 
-  const baseAlpha = pl.flashT > 0 ? 0.66 : (0.36 + pl.layer * 0.05);
+  // Jewel-clear translucent crystal glass so the exquisite character underneath stays crisp!
+  const baseAlpha = pl.flashT > 0 ? 0.58 : (0.25 + pl.layer * 0.045);
   ctx.globalAlpha = baseAlpha * pl.alpha;
   const grad = ctx.createLinearGradient(-w * 0.5, -h * 0.5, w * 0.5, h * 0.5);
   grad.addColorStop(0, tint.edge);
@@ -1682,26 +1728,26 @@ function drawAcrylicPlate(ctx, pl, scale, stCx, stCy) {
   roundRectPath(ctx, -w * 0.5, -h * 0.5, w, h, r);
   ctx.fill();
 
-  ctx.globalAlpha = 0.20 * pl.alpha;
+  ctx.globalAlpha = 0.22 * pl.alpha;
   ctx.fillStyle = tint.hi;
-  roundRectPath(ctx, -w * 0.44, -h * 0.40, w * 0.88, h * 0.28, r * 0.5);
+  roundRectPath(ctx, -w * 0.44, -h * 0.40, w * 0.88, h * 0.24, r * 0.5);
   ctx.fill();
 
-  ctx.globalAlpha = 0.94 * pl.alpha;
-  ctx.lineWidth = pl.flashT > 0 ? 4.4 : 3.0;
+  ctx.globalAlpha = 0.95 * pl.alpha;
+  ctx.lineWidth = pl.flashT > 0 ? 4.4 : 3.2;
   ctx.strokeStyle = pl.flashT > 0 ? '#ffffff' : tint.edge;
   roundRectPath(ctx, -w * 0.5, -h * 0.5, w, h, r);
   ctx.stroke();
 
-  ctx.globalAlpha = 0.45 * pl.alpha;
-  ctx.lineWidth = 1.2;
+  ctx.globalAlpha = 0.52 * pl.alpha;
+  ctx.lineWidth = 1.3;
   ctx.strokeStyle = tint.hi;
   roundRectPath(ctx, -w * 0.5 + 3.5, -h * 0.5 + 3.5, w - 7, h - 7, Math.max(4, r - 3.5));
   ctx.stroke();
 
   for (let i = 0; i < pl.holes.length; i++) {
     const hole = pl.holes[i];
-    ctx.globalAlpha = 0.84 * pl.alpha;
+    ctx.globalAlpha = 0.82 * pl.alpha;
     ctx.fillStyle = '#090d16';
     ctx.beginPath();
     ctx.arc(hole.lx, hole.ly, 16, 0, Math.PI * 2);
@@ -1724,67 +1770,87 @@ export function drawStageBoard(ctx, font, stage) {
   const scale = stage.scale;
 
   ctx.save();
-  const outerR = size * 0.48;
+  const outerR = size * 0.485;
+  const accent = game.toy ? game.toy.accent : '#38bdf8';
+  const auraHex = (game.toy && game.toy.aura) ? game.toy.aura : '#0c3559';
 
-  ctx.globalAlpha = 0.62;
+  // Soft sanctuary pedestal shadow
+  ctx.globalAlpha = 0.58;
   ctx.fillStyle = '#020617';
   ctx.beginPath();
-  ctx.arc(cx, cy + 10, outerR + 8, 0, Math.PI * 2);
+  ctx.arc(cx, cy + 10, outerR + 9, 0, Math.PI * 2);
   ctx.fill();
 
+  // Jewel-toned velvet crystal sanctuary dome backdrop
   ctx.globalAlpha = 0.92;
-  const backGrad = ctx.createRadialGradient(cx, cy - outerR * 0.25, outerR * 0.1, cx, cy, outerR + 6);
-  backGrad.addColorStop(0, '#1e293b');
-  backGrad.addColorStop(0.72, '#0f172a');
-  backGrad.addColorStop(1, '#090d16');
+  const backGrad = ctx.createRadialGradient(cx, cy - outerR * 0.18, outerR * 0.08, cx, cy, outerR + 5);
+  backGrad.addColorStop(0, auraHex);
+  backGrad.addColorStop(0.68, '#0f172a');
+  backGrad.addColorStop(1, '#070b14');
   ctx.fillStyle = backGrad;
   ctx.beginPath();
   ctx.arc(cx, cy, outerR + 4, 0, Math.PI * 2);
   ctx.fill();
 
-  const accent = game.toy ? game.toy.accent : '#00f5d4';
-  const pulse = 0.78 + 0.22 * Math.sin(game.timePhase * 3.2);
-  ctx.globalAlpha = game.won ? 0.98 : 0.68 * pulse;
-  ctx.lineWidth = game.won ? 4.5 : 3.0;
-  ctx.strokeStyle = accent;
+  // Ornate gilded astrolabe filigree ring + 12 rotating starlight ticks
+  const pulse = 0.80 + 0.20 * Math.sin(game.timePhase * 3.0);
+  ctx.globalAlpha = 0.55;
+  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = '#fde68a';
   ctx.beginPath();
-  ctx.arc(cx, cy, outerR - 4, 0, Math.PI * 2);
+  ctx.arc(cx, cy, outerR + 2, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.globalAlpha = 0.28;
-  ctx.lineWidth = 1.4;
-  ctx.strokeStyle = '#94a3b8';
+  ctx.globalAlpha = game.won ? 0.98 : 0.76 * pulse;
+  ctx.lineWidth = game.won ? 4.4 : 2.8;
+  ctx.strokeStyle = accent;
   ctx.beginPath();
-  ctx.arc(cx, cy, outerR - 18, 0, Math.PI * 2);
+  ctx.arc(cx, cy, outerR - 6, 0, Math.PI * 2);
   ctx.stroke();
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(game.timePhase * 0.16);
+  ctx.globalAlpha = 0.42;
+  ctx.strokeStyle = '#fde68a';
+  ctx.lineWidth = 1.6;
+  for (let i = 0; i < 12; i++) {
+    const a = (i * Math.PI) / 6;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * (outerR - 15), Math.sin(a) * (outerR - 15));
+    ctx.lineTo(Math.cos(a) * (outerR - 7), Math.sin(a) * (outerR - 7));
+    ctx.stroke();
+  }
+  ctx.restore();
 
   if (game.won) {
     ctx.save();
     ctx.translate(cx, cy);
-    ctx.rotate(game.timePhase * 0.45);
-    ctx.globalAlpha = 0.24;
-    ctx.fillStyle = accent;
-    for (let i = 0; i < 8; i++) {
-      ctx.rotate(Math.PI / 4);
+    ctx.rotate(game.timePhase * 0.42);
+    ctx.globalAlpha = 0.26;
+    ctx.fillStyle = '#fde68a';
+    for (let i = 0; i < 10; i++) {
+      ctx.rotate(Math.PI / 5);
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.lineTo(-22, -outerR * 0.96);
-      ctx.lineTo(22, -outerR * 0.96);
+      ctx.lineTo(-20, -outerR * 0.96);
+      ctx.lineTo(20, -outerR * 0.96);
       ctx.closePath();
       ctx.fill();
     }
     ctx.restore();
   }
 
+  // Exquisite 3D Couture Character showcased prominently inside the crystal dome!
   const toyImg = game.toy ? images.toys[game.toy.id] : images.toys[0];
-  const bobY = Math.sin(game.timePhase * 2.4) * 4 * scale;
+  const bobY = Math.sin(game.timePhase * 2.3) * 4.5 * scale;
   const winBounce = game.won
-    ? 1.06 + Math.sin(Math.min(1, game.winAnimT * 2.2) * Math.PI) * 0.10
-    : 0.88;
-  const drawToySize = size * 0.64 * winBounce;
+    ? 1.07 + Math.sin(Math.min(1, game.winAnimT * 2.2) * Math.PI) * 0.09
+    : 0.96;
+  const drawToySize = size * 0.77 * winBounce;
 
   if (toyImg && toyImg.width > 0) {
-    ctx.globalAlpha = game.won ? 1.0 : 0.92;
+    ctx.globalAlpha = game.won ? 1.0 : 0.97;
     ctx.drawImage(
       toyImg,
       cx - drawToySize * 0.5,
@@ -1796,17 +1862,18 @@ export function drawStageBoard(ctx, font, stage) {
     ctx.globalAlpha = 0.55;
     ctx.fillStyle = accent;
     ctx.beginPath();
-    ctx.arc(cx, cy + bobY, size * 0.18, 0, Math.PI * 2);
+    ctx.arc(cx, cy + bobY, size * 0.22, 0, Math.PI * 2);
     ctx.fill();
   }
 
+  // Delicate curved crystal glass dome sheen while sealed
   if (!game.won) {
-    ctx.globalAlpha = 0.22;
-    ctx.lineWidth = 5;
+    ctx.globalAlpha = 0.24;
+    ctx.lineWidth = 4.5;
     ctx.lineCap = 'round';
-    ctx.strokeStyle = '#e0f2fe';
+    ctx.strokeStyle = '#f0f9ff';
     ctx.beginPath();
-    ctx.arc(cx, cy, outerR * 0.78, -Math.PI * 0.76, -Math.PI * 0.36);
+    ctx.arc(cx, cy, outerR * 0.84, -Math.PI * 0.78, -Math.PI * 0.42);
     ctx.stroke();
   }
   ctx.restore();

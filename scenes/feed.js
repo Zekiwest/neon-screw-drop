@@ -219,7 +219,7 @@ export function createScene() {
         ctx.font = 'bold 17px ' + font;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('点击发光亮色螺丝 · 拆板救手办', st.cx, st.y + st.size - 23);
+        ctx.fillText('点击发光亮色螺丝 · 破封解救仙灵', st.cx, st.y + st.size - 23);
         ctx.restore();
       }
 
@@ -253,8 +253,8 @@ export function createScene() {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         const label = game.won
-          ? '手办已解救！进工坊玩16关 ▶'
-          : '进工坊 · 用重锤磁吸挑战16关 ▶';
+          ? '破封成功！进幻境救全部8位仙灵 ▶'
+          : '进入幻境 · 用重锤磁吸解救16关 ▶';
         ctx.fillText(label, ctaBtn.x + ctaBtn.w * 0.5, ctaBtn.y + ctaBtn.h * 0.5 + pressY);
         ctx.restore();
       }
