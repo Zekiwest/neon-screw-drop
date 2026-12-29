@@ -5,6 +5,7 @@ import {
   TOY_CATALOG,
   getGameState,
   getToyImage,
+  isBufferCompletelyFull,
   loadLevel,
   updateStageMetrics,
   tryTapBoardAt,
@@ -29,15 +30,16 @@ export function createScene() {
     const regions = app.regions;
     const box = regions.box;
     const cx = DESIGN_W * 0.5;
-    const band = regions.centeredBand(box.top, box.bottom, 10);
-    const contentW = Math.min(540, band.width);
-    const leftX = cx - contentW * 0.5;
 
-    // Top Header Bar with >= 88x88 hitboxes on both action buttons
+    // Top Header Bar inside top band (unaffected by bottom-right music avoidArea!)
     const topY = box.top + 2;
     const topBtnH = 88;
-    const resetBtn = { x: leftX, y: topY, w: 106, h: topBtnH };
-    const cabinetBtn = { x: leftX + contentW - 118, y: topY, w: 118, h: topBtnH };
+    const topBand = regions.centeredBand(topY, topY + topBtnH + 170, 10);
+    const contentW = Math.min(548, topBand.width);
+    const leftX = cx - contentW * 0.5;
+
+    const resetBtn = { x: leftX, y: topY, w: 116, h: topBtnH };
+    const cabinetBtn = { x: leftX + contentW - 126, y: topY, w: 126, h: topBtnH };
     const titleCard = {
       x: resetBtn.x + resetBtn.w + 10,
       y: topY + 8,
@@ -47,11 +49,11 @@ export function createScene() {
 
     // Active 2 Toolboxes + Next-Box Preview
     const boxY = topY + topBtnH + 8;
-    const boxH = 76;
-    const nextW = 54;
+    const boxH = 84;
+    const nextW = 58;
     const gap = 14;
-    const boxGroupW = Math.min(contentW, 468);
-    const singleBoxW = Math.max(134, Math.floor((boxGroupW - nextW - gap * 2) * 0.5));
+    const boxGroupW = Math.min(contentW, 488);
+    const singleBoxW = Math.max(138, Math.floor((boxGroupW - nextW - gap * 2) * 0.5));
     const actualGroupW = singleBoxW * 2 + nextW + gap * 2;
     const groupLeft = cx - actualGroupW * 0.5;
 
@@ -61,56 +63,81 @@ export function createScene() {
     ];
     const nextPreview = {
       x: groupLeft + (singleBoxW + gap) * 2,
-      y: boxY + 10,
+      y: boxY + 9,
       w: nextW,
-      h: boxH - 20
+      h: boxH - 18
     };
 
     // Spare Buffer Holes (5 or 7 holes dynamically centered!)
     const game = getGameState();
     const spareCount = game.maxSpare || 5;
-    const spareY = boxY + boxH + 28;
-    const spareGap = Math.min(46, Math.floor((contentW - 56) / Math.max(1, spareCount - 1)));
+    const spareY = boxY + boxH + 30;
+    const spareGap = Math.min(48, Math.floor((contentW - 56) / Math.max(1, spareCount - 1)));
     const spareStartX = cx - ((spareCount - 1) * spareGap) * 0.5;
     const spareCenters = [];
     for (let i = 0; i < spareCount; i++) {
       spareCenters.push({ x: spareStartX + i * spareGap, y: spareY });
     }
 
-    // Bottom Power-Up Bar (3 buttons, each >= 140x90) & Win Next-Level Buttons
-    const botH = 90;
-    const botY = box.bottom - botH - 6;
-    const toolGap = 12;
-    const toolW = Math.max(110, Math.floor((contentW - toolGap * 2) / 3));
+    // Bottom Power-Up Bar placed via placeCenteredHitbox so it respects bottom avoidAreas!
+    const botHolder = regions.placeCenteredHitbox({
+      width: Math.min(540, contentW),
+      height: 92,
+      hardMinWidth: 320,
+      preferredY: regions.safe.bottom - 106,
+      bottomGap: 14,
+      avoidGap: 12
+    });
+
+    const toolGap = 10;
+    const toolW = Math.max(96, Math.floor((botHolder.w - toolGap * 2) / 3));
     const toolGroupW = toolW * 3 + toolGap * 2;
     const toolLeft = cx - toolGroupW * 0.5;
     const toolBtns = [
-      { key: 'magnet', x: toolLeft, y: botY, w: toolW, h: botH },
-      { key: 'expand', x: toolLeft + toolW + toolGap, y: botY, w: toolW, h: botH },
-      { key: 'hammer', x: toolLeft + (toolW + toolGap) * 2, y: botY, w: toolW, h: botH }
+      { key: 'magnet', x: toolLeft, y: botHolder.y, w: toolW, h: botHolder.h },
+      { key: 'expand', x: toolLeft + toolW + toolGap, y: botHolder.y, w: toolW, h: botHolder.h },
+      { key: 'hammer', x: toolLeft + (toolW + toolGap) * 2, y: botHolder.y, w: toolW, h: botHolder.h }
     ];
 
-    const winCabW = Math.max(128, Math.floor(contentW * 0.34));
-    const winNextW = Math.max(196, contentW - winCabW - 14);
-    const winLeft = cx - (winCabW + winNextW + 14) * 0.5;
-    const winCabBtn = { x: winLeft, y: botY, w: winCabW, h: botH };
-    const winNextBtn = { x: winLeft + winCabW + 14, y: botY, w: winNextW, h: botH };
+    const winCabW = Math.max(124, Math.floor(botHolder.w * 0.34));
+    const winNextW = Math.max(180, botHolder.w - winCabW - 12);
+    const winLeft = cx - (winCabW + winNextW + 12) * 0.5;
+    const winCabBtn = { x: winLeft, y: botHolder.y, w: winCabW, h: botHolder.h };
+    const winNextBtn = { x: winLeft + winCabW + 12, y: botHolder.y, w: winNextW, h: botHolder.h };
 
     // Concentric Central Stage vertically centered between spare holes and bottom tools!
-    const topBound = spareY + 28;
-    const botBound = botY - 12;
+    const topBound = spareY + 30;
+    const botBound = botHolder.y - 14;
+    const stageBand = regions.centeredBand(topBound, botBound, 10);
     const availH = Math.max(250, botBound - topBound);
-    const size = Math.max(260, Math.min(468, contentW - 4, availH));
+    const size = Math.max(260, Math.min(468, stageBand.width - 4, availH));
     const stageCy = (topBound + botBound) * 0.5;
 
-    // 4x4 16-Level Toy Cabinet Grid (each cell >= 104x104)
-    const cabTop = topY + topBtnH + 14;
-    const cabCloseBtn = { x: cx - 148, y: botY, w: 296, h: botH };
-    const gridTop = cabTop + 56;
-    const gridBot = cabCloseBtn.y - 16;
+    // Inline quick-reset pill when buffer is completely full and 0 magnet/expand left
+    const rescueBtn = {
+      x: cx - 170,
+      y: botHolder.y - 96,
+      w: 340,
+      h: 88
+    };
+
+    // 4x4 16-Level Toy Cabinet Grid
+    const cabTop = topY + topBtnH + 12;
+    const cabCloseBtn = regions.placeCenteredHitbox({
+      width: 320,
+      height: 90,
+      hardMinWidth: 220,
+      preferredY: regions.safe.bottom - 104,
+      bottomGap: 14,
+      avoidGap: 12
+    });
+    const gridTop = cabTop + 54;
+    const gridBot = cabCloseBtn.y - 14;
+    const gridBand = regions.centeredBand(gridTop, gridBot, 10);
+    const gridMaxW = Math.min(540, gridBand.width);
     const gridGap = 10;
-    const cellW = Math.max(92, Math.floor((contentW - gridGap * 3) / 4));
-    const cellH = Math.max(88, Math.min(126, Math.floor((gridBot - gridTop - gridGap * 3) / 4)));
+    const cellW = Math.max(88, Math.floor((gridMaxW - gridGap * 3) / 4));
+    const cellH = Math.max(88, Math.min(128, Math.floor((gridBot - gridTop - gridGap * 3) / 4)));
     const gridW = cellW * 4 + gridGap * 3;
     const gridLeft = cx - gridW * 0.5;
     const cabinetCells = [];
@@ -138,6 +165,7 @@ export function createScene() {
       toolBtns,
       winCabBtn,
       winNextBtn,
+      rescueBtn,
       cabTop,
       cabinetCells,
       cabCloseBtn,
@@ -162,55 +190,52 @@ export function createScene() {
     const cb = metrics.cabinetBtn;
     const tc = metrics.titleCard;
 
-    // Reset button (visual pill inside >=88x88 hitbox)
     ctx.save();
-    ctx.globalAlpha = 0.92;
+    ctx.globalAlpha = 0.94;
     ctx.fillStyle = pressedKey === 'reset' ? '#1e293b' : '#0f172a';
-    roundRectPath(ctx, rb.x, rb.y + 10, rb.w, rb.h - 20, 18);
+    roundRectPath(ctx, rb.x, rb.y + 8, rb.w, rb.h - 16, 18);
     ctx.fill();
-    ctx.lineWidth = 1.8;
-    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 2.0;
+    ctx.strokeStyle = '#64748b';
     ctx.stroke();
-    ctx.fillStyle = '#e2e8f0';
-    ctx.font = 'bold 16px ' + font;
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 19px ' + font;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('重拆本关', rb.x + rb.w * 0.5, rb.y + rb.h * 0.5);
     ctx.restore();
 
-    // Center level & rescued toy status card
     ctx.save();
-    ctx.globalAlpha = 0.92;
+    ctx.globalAlpha = 0.94;
     ctx.fillStyle = '#0f172a';
     roundRectPath(ctx, tc.x, tc.y, tc.w, tc.h, 20);
     ctx.fill();
-    ctx.lineWidth = 1.8;
+    ctx.lineWidth = 2.0;
     ctx.strokeStyle = '#38bdf8';
     ctx.stroke();
 
     ctx.fillStyle = '#f8fafc';
-    ctx.font = 'bold 17px ' + font;
+    ctx.font = 'bold 19px ' + font;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('第 ' + (game.levelId + 1) + '/16 关 · ' + game.title, tc.x + tc.w * 0.5, tc.y + 24);
 
     const rescuedCount = app.store.state.rescuedToys.length;
     ctx.fillStyle = '#00f5d4';
-    ctx.font = 'bold 13px ' + font;
-    ctx.fillText(game.toy.name + ' · 已救 ' + rescuedCount + '/8 款', tc.x + tc.w * 0.5, tc.y + 50);
+    ctx.font = 'bold 15px ' + font;
+    ctx.fillText(game.toy.name + ' · 已救 ' + rescuedCount + '/8', tc.x + tc.w * 0.5, tc.y + 50);
     ctx.restore();
 
-    // Cabinet toggle button
     ctx.save();
-    ctx.globalAlpha = 0.94;
+    ctx.globalAlpha = 0.95;
     ctx.fillStyle = cabinetOpen ? '#00f5d4' : (pressedKey === 'cabinet' ? '#1e293b' : '#0f172a');
-    roundRectPath(ctx, cb.x, cb.y + 10, cb.w, cb.h - 20, 18);
+    roundRectPath(ctx, cb.x, cb.y + 8, cb.w, cb.h - 16, 18);
     ctx.fill();
-    ctx.lineWidth = 2.0;
+    ctx.lineWidth = 2.2;
     ctx.strokeStyle = '#00f5d4';
     ctx.stroke();
     ctx.fillStyle = cabinetOpen ? '#08101d' : '#00f5d4';
-    ctx.font = 'bold 16px ' + font;
+    ctx.font = 'bold 19px ' + font;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(cabinetOpen ? '返回工坊' : '潮玩柜 16', cb.x + cb.w * 0.5, cb.y + cb.h * 0.5);
@@ -226,11 +251,11 @@ export function createScene() {
       ctx.fillStyle = '#0f172a';
       roundRectPath(ctx, b1.x, b1.y, b1.w, b1.h, 24);
       ctx.fill();
-      ctx.lineWidth = 2.0;
+      ctx.lineWidth = 2.2;
       ctx.strokeStyle = '#38bdf8';
       ctx.stroke();
-      ctx.fillStyle = '#e2e8f0';
-      ctx.font = 'bold 18px ' + font;
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 20px ' + font;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('潮玩图鉴', b1.x + b1.w * 0.5, b1.y + b1.h * 0.5);
@@ -245,10 +270,29 @@ export function createScene() {
       ctx.strokeStyle = '#ecfeff';
       ctx.stroke();
       ctx.fillStyle = '#08101d';
-      ctx.font = 'bold 20px ' + font;
+      ctx.font = 'bold 23px ' + font;
       ctx.fillText('下一关 · 继续拆解 ▶', b2.x + b2.w * 0.5, b2.y + b2.h * 0.5);
       ctx.restore();
       return;
+    }
+
+    // Inline rescue button if buffer is 100% full and magnet/expand are exhausted
+    if (isBufferCompletelyFull() && game.charges.magnet <= 0 && (game.charges.expand <= 0 || game.maxSpare >= 7)) {
+      const rb = metrics.rescueBtn;
+      ctx.save();
+      ctx.globalAlpha = 0.96;
+      ctx.fillStyle = '#7f1d1d';
+      roundRectPath(ctx, rb.x, rb.y + 14, rb.w, rb.h - 28, 30);
+      ctx.fill();
+      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = '#fde047';
+      ctx.stroke();
+      ctx.fillStyle = '#fef08a';
+      ctx.font = 'bold 20px ' + font;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('缓冲孔已满 · 点此一键重拆本关', rb.x + rb.w * 0.5, rb.y + rb.h * 0.5);
+      ctx.restore();
     }
 
     const specs = [
@@ -282,33 +326,32 @@ export function createScene() {
       const isDown = pressedKey === sp.key;
 
       ctx.save();
-      ctx.globalAlpha = avail ? 0.95 : 0.46;
+      ctx.globalAlpha = avail ? 0.96 : 0.46;
       ctx.fillStyle = isDown ? '#1e293b' : '#0f172a';
       roundRectPath(ctx, btn.x, btn.y + (isDown ? 2 : 0), btn.w, btn.h, 22);
       ctx.fill();
 
-      ctx.lineWidth = (game.bufferFullWarnT > 0 && (sp.key === 'magnet' || sp.key === 'expand') && avail) ? 3.0 : 2.0;
+      ctx.lineWidth = (game.bufferFullWarnT > 0 && (sp.key === 'magnet' || sp.key === 'expand') && avail) ? 3.4 : 2.2;
       ctx.strokeStyle = avail ? sp.accent : '#475569';
       ctx.stroke();
 
-      // Remaining count badge pill
       ctx.fillStyle = avail ? sp.accent : '#334155';
-      roundRectPath(ctx, btn.x + btn.w - 38, btn.y + 8, 30, 22, 11);
+      roundRectPath(ctx, btn.x + btn.w - 40, btn.y + 7, 32, 22, 11);
       ctx.fill();
       ctx.fillStyle = avail ? '#08101d' : '#94a3b8';
-      ctx.font = 'bold 13px ' + font;
+      ctx.font = 'bold 14px ' + font;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('x' + sp.count, btn.x + btn.w - 23, btn.y + 19);
+      ctx.fillText('x' + sp.count, btn.x + btn.w - 24, btn.y + 18);
 
       ctx.fillStyle = '#f8fafc';
-      ctx.font = 'bold 17px ' + font;
+      ctx.font = 'bold 20px ' + font;
       ctx.textAlign = 'center';
-      ctx.fillText(sp.title, btn.x + btn.w * 0.5, btn.y + 42);
+      ctx.fillText(sp.title, btn.x + btn.w * 0.5, btn.y + 44);
 
       ctx.fillStyle = avail ? sp.accent : '#94a3b8';
-      ctx.font = 'bold 12px ' + font;
-      ctx.fillText(sp.sub, btn.x + btn.w * 0.5, btn.y + 68);
+      ctx.font = 'bold 14px ' + font;
+      ctx.fillText(sp.sub, btn.x + btn.w * 0.5, btn.y + 72);
       ctx.restore();
     }
   }
@@ -317,21 +360,20 @@ export function createScene() {
     const cx = DESIGN_W * 0.5;
     ctx.save();
 
-    // Header summary banner
     ctx.globalAlpha = 0.94;
     ctx.fillStyle = '#0f172a';
     roundRectPath(ctx, metrics.contentLeft, metrics.cabTop, metrics.contentW, 44, 16);
     ctx.fill();
     ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1.6;
     ctx.stroke();
 
     let totalStars = 0;
     const starsMap = app.store.state.stars;
     for (let i = 0; i < TOTAL_LEVELS; i++) totalStars += (starsMap[i] || 0);
 
-    ctx.fillStyle = '#e2e8f0';
-    ctx.font = 'bold 15px ' + font;
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 17px ' + font;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(
@@ -340,7 +382,6 @@ export function createScene() {
       metrics.cabTop + 22
     );
 
-    // 4x4 Level & Collectible Figure Cards
     for (let i = 0; i < metrics.cabinetCells.length; i++) {
       const cell = metrics.cabinetCells[i];
       const bp = LEVEL_BLUEPRINTS[i];
@@ -350,25 +391,23 @@ export function createScene() {
       const stCount = starsMap[i] || 0;
 
       ctx.save();
-      ctx.globalAlpha = unlocked ? 0.95 : 0.52;
+      ctx.globalAlpha = unlocked ? 0.96 : 0.54;
       ctx.fillStyle = isCurrent ? '#172554' : '#0f172a';
       roundRectPath(ctx, cell.x, cell.y, cell.w, cell.h, 16);
       ctx.fill();
 
-      ctx.lineWidth = isCurrent ? 2.8 : 1.6;
+      ctx.lineWidth = isCurrent ? 3.0 : 1.8;
       ctx.strokeStyle = isCurrent ? '#00f5d4' : (stCount > 0 ? toy.accent : '#334155');
       ctx.stroke();
 
-      // Level number tag
-      ctx.fillStyle = unlocked ? '#94a3b8' : '#64748b';
-      ctx.font = 'bold 12px ' + font;
+      ctx.fillStyle = unlocked ? '#cbd5e1' : '#64748b';
+      ctx.font = 'bold 14px ' + font;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
       ctx.fillText((i + 1 < 10 ? '0' : '') + (i + 1), cell.x + 8, cell.y + 6);
 
-      // Toy miniature thumbnail
       const img = getToyImage(toy.id);
-      const iconSize = Math.min(cell.w * 0.56, cell.h * 0.54);
+      const iconSize = Math.min(cell.w * 0.56, cell.h * 0.52);
       if (img && img.width > 0) {
         ctx.globalAlpha = unlocked ? 1.0 : 0.25;
         ctx.drawImage(
@@ -385,23 +424,22 @@ export function createScene() {
       ctx.textBaseline = 'bottom';
       if (!unlocked) {
         ctx.fillStyle = '#94a3b8';
-        ctx.font = 'bold 13px ' + font;
-        ctx.fillText('待解锁', cell.x + cell.w * 0.5, cell.y + cell.h - 8);
+        ctx.font = 'bold 14px ' + font;
+        ctx.fillText('待解锁', cell.x + cell.w * 0.5, cell.y + cell.h - 7);
       } else if (stCount > 0) {
         ctx.fillStyle = '#ffd166';
-        ctx.font = 'bold 13px ' + font;
+        ctx.font = 'bold 15px ' + font;
         const starStr = stCount === 3 ? '★★★' : (stCount === 2 ? '★★☆' : '★☆☆');
-        ctx.fillText(starStr, cell.x + cell.w * 0.5, cell.y + cell.h - 7);
+        ctx.fillText(starStr, cell.x + cell.w * 0.5, cell.y + cell.h - 6);
       } else {
         ctx.fillStyle = '#38bdf8';
-        ctx.font = 'bold 12px ' + font;
-        ctx.fillText(i >= 8 ? '进阶可玩' : '点击挑战', cell.x + cell.w * 0.5, cell.y + cell.h - 8);
+        ctx.font = 'bold 14px ' + font;
+        ctx.fillText(i >= 8 ? '进阶可玩' : '点击挑战', cell.x + cell.w * 0.5, cell.y + cell.h - 7);
       }
 
       ctx.restore();
     }
 
-    // Bottom close button
     const cb = metrics.cabCloseBtn;
     const grad = ctx.createLinearGradient(cb.x, cb.y, cb.x + cb.w, cb.y + cb.h);
     grad.addColorStop(0, '#00f5d4');
@@ -409,11 +447,11 @@ export function createScene() {
     ctx.fillStyle = grad;
     roundRectPath(ctx, cb.x, cb.y, cb.w, cb.h, 45);
     ctx.fill();
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2.4;
     ctx.strokeStyle = '#ecfeff';
     ctx.stroke();
     ctx.fillStyle = '#08101d';
-    ctx.font = 'bold 20px ' + font;
+    ctx.font = 'bold 22px ' + font;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('返回当前机关拆解', cb.x + cb.w * 0.5, cb.y + cb.h * 0.5);
@@ -450,15 +488,11 @@ export function createScene() {
       if (!app || !metrics || !pt) return;
       if (type === 'pointermove') return;
 
-      if (!app.regions.isPointInteractive(pt, 0)) {
-        if (type === 'pointerup' || type === 'pointercancel') pressedKey = '';
-        return;
-      }
-
       const game = getGameState();
 
       if (type === 'pointerdown') {
         pressedKey = '';
+        // Check safe-area-placed buttons FIRST before isPointInteractive
         if (hitRect(pt, metrics.resetBtn)) {
           pressedKey = 'reset';
           app.invalidate();
@@ -508,6 +542,17 @@ export function createScene() {
           return;
         }
 
+        if (
+          isBufferCompletelyFull() &&
+          game.charges.magnet <= 0 &&
+          (game.charges.expand <= 0 || game.maxSpare >= 7) &&
+          hitRect(pt, metrics.rescueBtn)
+        ) {
+          pressedKey = 'rescue';
+          app.invalidate();
+          return;
+        }
+
         for (let i = 0; i < 3; i++) {
           if (hitRect(pt, metrics.toolBtns[i])) {
             pressedKey = metrics.toolBtns[i].key;
@@ -516,7 +561,7 @@ export function createScene() {
           }
         }
 
-        // Direct board unbolting tap!
+        if (!app.regions.isPointInteractive(pt, 0)) return;
         tryTapBoardAt(pt, app, false);
         return;
       }
@@ -524,7 +569,7 @@ export function createScene() {
       if (type === 'pointerup') {
         const key = pressedKey;
         pressedKey = '';
-        if (key === 'reset' && hitRect(pt, metrics.resetBtn)) {
+        if ((key === 'reset' && hitRect(pt, metrics.resetBtn)) || (key === 'rescue' && hitRect(pt, metrics.rescueBtn))) {
           cabinetOpen = false;
           loadLevel(game.levelId);
           computeLayout();

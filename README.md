@@ -28,6 +28,6 @@ cd neon-screw-drop
 douyin-interact-bridge-cli preview .
 
 # 2. 校验并打包双场景 ZIP
-douyin-interact-bridge-cli validate .
+douyin-interact-bridge-cli check .
 douyin-interact-bridge-cli pack .
 ```

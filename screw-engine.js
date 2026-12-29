@@ -587,7 +587,47 @@ function spawnNextActiveBox(slotIndex) {
     game.activeBoxes[slotIndex] = null;
     return;
   }
-  const colorId = game.boxQueue.shift();
+
+  // Smart Fair-Queue Assist: preserve exact 3-screw conservation while prioritizing colors
+  // sitting in spare buffer holes or currently unblocked on top layers so casual play chains smoothly!
+  const otherBox = game.activeBoxes[slotIndex === 0 ? 1 : 0];
+  const otherOpenColor = (otherBox && !otherBox.closing && otherBox.reserved < 3) ? otherBox.colorId : -1;
+
+  const bufCounts = [0, 0, 0, 0, 0];
+  let totalBuf = 0;
+  for (let s = 0; s < game.maxSpare; s++) {
+    const cid = game.spareSlots[s] ? game.spareSlots[s].colorId : -1;
+    if (cid >= 0 && cid < 5) {
+      bufCounts[cid] += 1;
+      totalBuf += 1;
+    }
+  }
+
+  const unblockedCounts = [0, 0, 0, 0, 0];
+  for (let i = 0; i < game.screws.length; i++) {
+    const sc = game.screws[i];
+    if (sc.state === 'pinned' && !findBlockingPlate(sc)) {
+      unblockedCounts[sc.colorId] += 1;
+    }
+  }
+
+  let pickIdx = 0;
+  let bestScore = -999;
+  for (let q = 0; q < game.boxQueue.length; q++) {
+    const cid = game.boxQueue[q];
+    let score = -q * 1.5; // slight preference for original queue order
+    score += bufCounts[cid] * 40;
+    score += Math.min(3, unblockedCounts[cid]) * 12;
+    if (totalBuf >= 3 && bufCounts[cid] > 0) score += 35;
+    if (cid === otherOpenColor && bufCounts[cid] < 3) score -= 22;
+    if (bufCounts[cid] + unblockedCounts[cid] === 0) score -= 80;
+    if (score > bestScore) {
+      bestScore = score;
+      pickIdx = q;
+    }
+  }
+
+  const colorId = game.boxQueue.splice(pickIdx, 1)[0];
   game.activeBoxes[slotIndex] = {
     uid: game.nextBoxUid++,
     colorId,
@@ -609,14 +649,14 @@ export function loadLevel(levelId) {
   game.boxQueue = built.boxColors.slice();
   game.nextBoxUid = 1;
   game.activeBoxes = [null, null];
-  spawnNextActiveBox(0);
-  spawnNextActiveBox(1);
-
   game.maxSpare = 5;
   game.spareSlots = [];
   for (let i = 0; i < 7; i++) {
     game.spareSlots.push({ colorId: -1, reserved: false, pulseT: 0 });
   }
+  spawnNextActiveBox(0);
+  spawnNextActiveBox(1);
+
   game.flyingBolts = [];
   game.particles = [];
   game.floatingTexts = [];
@@ -629,7 +669,7 @@ export function loadLevel(levelId) {
   game.winAnimT = 0;
   game.recordedWin = false;
   game.bufferFullWarnT = 0;
-  game.charges.magnet = 2;
+  game.charges.magnet = 3;
   game.charges.expand = 1;
   game.charges.hammer = 2;
 }
@@ -663,11 +703,11 @@ export function designToBoard(dx, dy) {
 
 function getBoxSlotTarget(boxIdx, slotInBox) {
   const rect = layoutCache.boxes[boxIdx] || layoutCache.boxes[0];
-  const spacing = Math.min(46, rect.w * 0.27);
+  const spacing = Math.min(50, rect.w * 0.27);
   const startX = rect.x + rect.w * 0.5 - spacing;
   return {
     x: startX + slotInBox * spacing,
-    y: rect.y + rect.h * 0.60
+    y: rect.y + rect.h * 0.65
   };
 }
 
@@ -697,6 +737,14 @@ export function findBlockingPlate(screw) {
   return null;
 }
 
+function isColorOpenInActiveBoxes(colorId) {
+  for (let b = 0; b < game.activeBoxes.length; b++) {
+    const bx = game.activeBoxes[b];
+    if (bx && !bx.closing && bx.reserved < 3 && bx.colorId === colorId) return true;
+  }
+  return false;
+}
+
 function spawnBurst(x, y, colorHex, count, speedScale = 1) {
   for (let i = 0; i < count; i++) {
     const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.45;
@@ -706,7 +754,7 @@ function spawnBurst(x, y, colorHex, count, speedScale = 1) {
       y,
       vx: Math.cos(ang) * spd,
       vy: Math.sin(ang) * spd - 45,
-      size: 3.5 + Math.random() * 4.5,
+      size: 4 + Math.random() * 4.5,
       color: colorHex,
       life: 0,
       maxLife: 0.38 + Math.random() * 0.28
@@ -721,7 +769,7 @@ function pushFloatingText(x, y, text, color = '#fef08a') {
     text,
     color,
     life: 0,
-    maxLife: 0.78
+    maxLife: 0.85
   });
 }
 
@@ -742,7 +790,6 @@ function triggerPlateReaction(plateId, app) {
   }
 
   if (pinnedHoles.length === 1) {
-    // Single-pivot pendulum! Give realistic initial angular nudge if nearly balanced vertically
     const h = pinnedHoles[0].hole;
     const rcx = -(h.lx * Math.cos(pl.theta) - h.ly * Math.sin(pl.theta));
     if (Math.abs(rcx) < 12) {
@@ -754,14 +801,13 @@ function triggerPlateReaction(plateId, app) {
     return;
   }
 
-  // 0 screws left -> Free-fall drop!
   pl.falling = true;
   pl.vx = (pl.cx >= 0 ? 1 : -1) * (35 + Math.abs(pl.cx) * 0.45);
   pl.vy = -52;
   pl.angVel += (pl.cx >= 0 ? 2.6 : -2.6);
   const tint = PLATE_TINTS[pl.tintKey] || PLATE_TINTS.cyan;
   const wp = boardToDesign(pl.cx, pl.cy);
-  spawnBurst(wp.x, wp.y, tint.edge, 12, 1.15);
+  spawnBurst(wp.x, wp.y, tint.edge, 14, 1.15);
   if (app && app.audio) app.audio.playDrop();
 }
 
@@ -862,16 +908,23 @@ function checkWinCondition(app) {
   }
 }
 
+export function isBufferCompletelyFull() {
+  for (let s = 0; s < game.maxSpare; s++) {
+    if (game.spareSlots[s].colorId < 0 && !game.spareSlots[s].reserved) return false;
+  }
+  return true;
+}
+
 export function tryTapBoardAt(designPt, app, isFeedScene) {
   if (!designPt || game.won) return false;
   const bp = designToBoard(designPt.x, designPt.y);
 
-  // Generous thumb hit radius (54px in board coords), prioritizing unblocked screws first!
-  const hitRadius = 54;
+  // Generous thumb hit radius (58px in board coords), prioritizing unblocked screws first!
+  const hitRadius = 58;
   let bestUnblocked = null;
   let bestUnblockedDist = hitRadius;
   let bestBlocked = null;
-  let bestBlockedDist = 44;
+  let bestBlockedDist = 48;
 
   for (let i = 0; i < game.screws.length; i++) {
     const sc = game.screws[i];
@@ -891,10 +944,10 @@ export function tryTapBoardAt(designPt, app, isFeedScene) {
 
   if (!bestUnblocked) {
     if (bestBlocked) {
-      bestBlocked.screw.blockedFlash = 0.32;
-      bestBlocked.blocker.flashT = 0.34;
+      bestBlocked.screw.blockedFlash = 0.36;
+      bestBlocked.blocker.flashT = 0.38;
       const wp = boardToDesign(bestBlocked.screw.x, bestBlocked.screw.y);
-      pushFloatingText(wp.x, wp.y - 26, '被上层霓虹板压住啦', '#fda4af');
+      pushFloatingText(wp.x, wp.y - 30, '先拆上层压板解锁！', '#fda4af');
       if (app && app.audio) app.audio.playBlocked();
       if (app && typeof app.invalidate === 'function') app.invalidate();
       return true;
@@ -902,18 +955,20 @@ export function tryTapBoardAt(designPt, app, isFeedScene) {
     return false;
   }
 
-  // Reserve slot in matching active toolbox or spare buffer hole
   let dest = reserveDestinationForColor(bestUnblocked.colorId);
   if (!dest) {
     if (isFeedScene) {
-      // Zero-frustration Feed overload auto-magnet: clear 2 buffered screws into instant bonus pack!
       autoClearBufferOverloadInFeed(app);
+      dest = reserveDestinationForColor(bestUnblocked.colorId);
+    } else if (game.charges.magnet > 0) {
+      // Auto-assist magnet if player taps when buffer is full and has magnet charges!
+      useMagnetTool(app);
       dest = reserveDestinationForColor(bestUnblocked.colorId);
     }
     if (!dest) {
-      game.bufferFullWarnT = 1.6;
+      game.bufferFullWarnT = 2.2;
       const wp = boardToDesign(bestUnblocked.x, bestUnblocked.y);
-      pushFloatingText(wp.x, wp.y - 28, '缓冲孔已满！请用下方磁吸或扩孔', '#fde047');
+      pushFloatingText(wp.x, wp.y - 30, '孔位已满！点扩孔或重拆本关', '#fde047');
       if (app && app.audio) app.audio.playBlocked();
       if (app && typeof app.invalidate === 'function') app.invalidate();
       return true;
@@ -936,23 +991,20 @@ function unboltScrewToDestination(sc, dest, app) {
   const col = SCREW_COLORS[sc.colorId] || SCREW_COLORS[0];
   spawnBurst(wp.x, wp.y, col.light, 9, 0.85);
   if (game.combo >= 3) {
-    pushFloatingText(wp.x, wp.y - 30, '连拆 x' + game.combo + '!', '#fef08a');
+    pushFloatingText(wp.x, wp.y - 32, '连拆 x' + game.combo + '!', '#fef08a');
   }
 
   if (app && app.audio) app.audio.playDrill(game.combo);
   if (app && app.vibrate) app.vibrate();
   if (app && app.store) app.store.addBoltStat(15 + Math.min(35, game.combo * 5));
 
-  // Immediately update plate physics (pendulum swing on 1 screw, free-fall drop on 0 screws!)
   triggerPlateReaction(sc.plateId, app);
 
-  // Schedule launch arc into destination
   sc.pendingDest = dest;
   if (app && typeof app.invalidate === 'function') app.invalidate();
 }
 
 function autoClearBufferOverloadInFeed(app) {
-  // Clears oldest buffered screw color so Feed single-tap loop never stalls
   for (let s = 0; s < game.maxSpare; s++) {
     if (game.spareSlots[s].colorId >= 0 && !game.spareSlots[s].reserved) {
       const pt = getSpareSlotTarget(s);
@@ -961,7 +1013,7 @@ function autoClearBufferOverloadInFeed(app) {
       break;
     }
   }
-  pushFloatingText(DESIGN_W * 0.5, layoutCache.stage.y - 18, '过载磁吸已腾出孔位！', '#67e8f9');
+  pushFloatingText(DESIGN_W * 0.5, layoutCache.stage.y - 18, '过载磁吸已自动腾孔！', '#67e8f9');
   if (app && app.audio) app.audio.playMagnet();
 }
 
@@ -982,10 +1034,8 @@ export function useMagnetTool(app) {
   const wantColor = box.colorId;
   let pulled = 0;
 
-  // First pull any matching screws from buffer
   tryDrainBufferToActiveBoxes(app);
 
-  // Next remotely unbolt matching screws from the board (even upper/lower layers!) to fill this box!
   for (let i = game.screws.length - 1; i >= 0 && box.reserved < 3; i--) {
     const sc = game.screws[i];
     if (sc.state === 'pinned' && sc.colorId === wantColor) {
@@ -1002,17 +1052,13 @@ export function useMagnetTool(app) {
     }
   }
 
-  // Also clear 1 non-matching buffer slot back to free if buffer was full
-  if (pulled === 0) {
-    for (let s = game.maxSpare - 1; s >= 0; s--) {
-      if (game.spareSlots[s].colorId >= 0) {
-        const pt = getSpareSlotTarget(s);
-        spawnBurst(pt.x, pt.y, '#00f5d4', 10, 1.0);
-        game.spareSlots[s].colorId = -1;
-        game.spareSlots[s].reserved = false;
-        pulled += 1;
-        break;
-      }
+  // Also clear up to 2 non-matching buffer slots if buffer had clutter
+  for (let s = game.maxSpare - 1; s >= 0 && pulled < 2; s--) {
+    if (game.spareSlots[s].colorId >= 0 && !game.spareSlots[s].reserved) {
+      const pt = getSpareSlotTarget(s);
+      spawnBurst(pt.x, pt.y, '#00f5d4', 10, 1.0);
+      game.spareSlots[s].colorId = -1;
+      pulled += 1;
     }
   }
 
@@ -1033,14 +1079,13 @@ export function useExpandTool(app) {
   game.bufferFullWarnT = 0;
   if (app && app.audio) app.audio.playMagnet();
   if (app && app.vibrate) app.vibrate();
-  pushFloatingText(DESIGN_W * 0.5, layoutCache.stage.y - 24, '备用缓冲孔已扩充至 7 孔！', '#fde047');
+  pushFloatingText(DESIGN_W * 0.5, layoutCache.stage.y - 24, '备用缓冲孔已扩至 7 孔！', '#fde047');
   if (app && typeof app.invalidate === 'function') app.invalidate();
   return true;
 }
 
 export function useHammerTool(app) {
   if (game.won || game.charges.hammer <= 0) return false;
-  // Find highest-layer non-falling plate that still has >= 1 pinned screw
   let targetPlate = null;
   let bestScore = -1;
   for (let i = 0; i < game.plates.length; i++) {
@@ -1065,7 +1110,7 @@ export function useHammerTool(app) {
   spawnBurst(wp.x, wp.y, '#ffffff', 10, 1.1);
   if (app && app.audio) app.audio.playSmash();
   if (app && app.vibrate) app.vibrate();
-  pushFloatingText(wp.x, wp.y - 20, '重锤破板！下层螺丝全解锁', '#f9a8d4');
+  pushFloatingText(wp.x, wp.y - 20, '重锤破板！下层螺丝解锁', '#f9a8d4');
   if (app && typeof app.invalidate === 'function') app.invalidate();
   return true;
 }
@@ -1089,7 +1134,6 @@ export function stepEngine(dt, app) {
 
   let activeAnim = false;
 
-  // 1. Update unscrewing bolts -> transition to flying arcs
   for (let i = 0; i < game.screws.length; i++) {
     const sc = game.screws[i];
     if (sc.blockedFlash > 0) {
@@ -1125,7 +1169,6 @@ export function stepEngine(dt, app) {
     }
   }
 
-  // 2. Update flying bolts arriving at toolboxes / spare holes
   for (let i = game.flyingBolts.length - 1; i >= 0; i--) {
     activeAnim = true;
     const fb = game.flyingBolts[i];
@@ -1157,7 +1200,6 @@ export function stepEngine(dt, app) {
           sp.reserved = false;
           sp.pulseT = 0.22;
           if (app && app.audio) app.audio.playSlot();
-          // Immediately check if an active box just opened for this color
           tryDrainBufferToActiveBoxes(app);
         }
       }
@@ -1165,7 +1207,6 @@ export function stepEngine(dt, app) {
     }
   }
 
-  // 3. Update active toolbox slide-in & 3/3 lid-slam replacement
   for (let b = 0; b < game.activeBoxes.length; b++) {
     const bx = game.activeBoxes[b];
     if (!bx) continue;
@@ -1191,7 +1232,6 @@ export function stepEngine(dt, app) {
     }
   }
 
-  // 4. Rigid-Body Acrylic Plate Physics (2+ screws pinned, 1 screw pendulum swing, 0 screws gravity drop!)
   for (let i = 0; i < game.plates.length; i++) {
     const pl = game.plates[i];
     if (pl.dropped) continue;
@@ -1219,7 +1259,6 @@ export function stepEngine(dt, app) {
       continue;
     }
 
-    // Check pinned holes
     let pivotHole = null;
     let pivotScrew = null;
     let pinnedCount = 0;
@@ -1234,7 +1273,6 @@ export function stepEngine(dt, app) {
     }
 
     if (pinnedCount === 1 && pivotHole && pivotScrew) {
-      // Exact 2D rigid-body single-pivot pendulum!
       const cosT = Math.cos(pl.theta);
       const sinT = Math.sin(pl.theta);
       const rcx = -(pivotHole.lx * cosT - pivotHole.ly * sinT);
@@ -1259,7 +1297,6 @@ export function stepEngine(dt, app) {
     }
   }
 
-  // 5. Particles & floating labels
   for (let i = game.particles.length - 1; i >= 0; i--) {
     activeAnim = true;
     const pt = game.particles[i];
@@ -1285,11 +1322,10 @@ export function stepEngine(dt, app) {
   if (game.won && game.winAnimT < 3.2) {
     activeAnim = true;
   }
-  // Subtle ambient capsule shimmer keeps frame alive lightly while visible
   return activeAnim || !game.won;
 }
 
-// --- Canvas 2D Pure Drawing Helpers (Zero forbidden APIs, zero rgba-before-gradient!) ---
+// --- Canvas 2D Pure Drawing Helpers ---
 export function roundRectPath(ctx, x, y, w, h, r) {
   const rad = Math.max(0, Math.min(r, w * 0.5, h * 0.5));
   ctx.beginPath();
@@ -1318,7 +1354,6 @@ export function drawFullBackground(ctx, canvas) {
     ctx.drawImage(images.bg, (cw - dw) * 0.5, (ch - dh) * 0.5, dw, dh);
   }
 
-  // Soft dark cyber vignette using opaque color stops + globalAlpha
   ctx.globalAlpha = 0.42;
   const vg = ctx.createRadialGradient(cw * 0.5, ch * 0.48, cw * 0.22, cw * 0.5, ch * 0.5, ch * 0.72);
   vg.addColorStop(0, '#101828');
@@ -1374,27 +1409,38 @@ function drawScrewEmblem(ctx, x, y, r, emblem) {
   }
 }
 
-export function drawBoltHead(ctx, x, y, radius, colorId, spinAngle, dimmed, flashRed) {
+export function drawBoltHead(ctx, x, y, radius, colorId, spinAngle, blocked, flashRed, highlightMatch) {
   const col = SCREW_COLORS[colorId] || SCREW_COLORS[0];
   ctx.save();
   ctx.translate(x, y);
   if (spinAngle) ctx.rotate(spinAngle);
 
+  // Subtle pulsing halo around unblocked screws matching an active open toolbox!
+  if (!blocked && highlightMatch) {
+    const pulse = 0.55 + 0.35 * Math.sin(game.timePhase * 6.5);
+    ctx.globalAlpha = pulse;
+    ctx.strokeStyle = col.light;
+    ctx.lineWidth = 3.0;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius + 5.5, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
   // Drop shadow
-  ctx.globalAlpha = dimmed ? 0.28 : 0.52;
+  ctx.globalAlpha = blocked ? 0.32 : 0.58;
   ctx.fillStyle = '#030712';
   ctx.beginPath();
-  ctx.arc(0, 4, radius + 2, 0, Math.PI * 2);
+  ctx.arc(0, 4.5, radius + 2, 0, Math.PI * 2);
   ctx.fill();
 
   // Outer metallic hexagonal flange
-  ctx.globalAlpha = dimmed ? 0.58 : 1.0;
+  ctx.globalAlpha = blocked ? 0.55 : 1.0;
   ctx.fillStyle = col.dark;
   ctx.beginPath();
   for (let i = 0; i < 6; i++) {
     const a = (i * Math.PI) / 3 + Math.PI / 6;
-    const px = Math.cos(a) * (radius + 1.5);
-    const py = Math.sin(a) * (radius + 1.5);
+    const px = Math.cos(a) * (radius + 1.8);
+    const py = Math.sin(a) * (radius + 1.8);
     if (i === 0) ctx.moveTo(px, py);
     else ctx.lineTo(px, py);
   }
@@ -1408,33 +1454,51 @@ export function drawBoltHead(ctx, x, y, radius, colorId, spinAngle, dimmed, flas
   grad.addColorStop(1, col.dark);
   ctx.fillStyle = grad;
   ctx.beginPath();
-  ctx.arc(0, 0, radius * 0.86, 0, Math.PI * 2);
+  ctx.arc(0, 0, radius * 0.88, 0, Math.PI * 2);
   ctx.fill();
 
   // Crisp specular rim
-  ctx.lineWidth = 1.8;
+  ctx.lineWidth = blocked ? 1.5 : 2.2;
   ctx.strokeStyle = flashRed ? '#ffffff' : col.light;
   ctx.beginPath();
-  ctx.arc(0, 0, radius * 0.86, 0, Math.PI * 2);
+  ctx.arc(0, 0, radius * 0.88, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Machined drive slot emblem
-  ctx.lineWidth = 2.4;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = col.dark;
-  drawScrewEmblem(ctx, 0, 1, radius * 0.85, col.emblem);
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = '#ffffff';
-  ctx.globalAlpha = dimmed ? 0.35 : 0.72;
-  drawScrewEmblem(ctx, 0, 0, radius * 0.85, col.emblem);
+  if (blocked) {
+    // Explicit frosted lock ring & cross bar so occluded screws are unmistakably readable!
+    ctx.globalAlpha = 0.62;
+    ctx.fillStyle = '#090d16';
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 0.62, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.88;
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(0, -radius * 0.12, radius * 0.22, Math.PI, 0, false);
+    ctx.stroke();
+    ctx.fillStyle = '#cbd5e1';
+    roundRectPath(ctx, -radius * 0.28, -radius * 0.12, radius * 0.56, radius * 0.44, 4);
+    ctx.fill();
+  } else {
+    // Machined drive slot emblem
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = col.dark;
+    drawScrewEmblem(ctx, 0, 1, radius * 0.86, col.emblem);
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = '#ffffff';
+    ctx.globalAlpha = 0.78;
+    drawScrewEmblem(ctx, 0, 0, radius * 0.86, col.emblem);
+  }
 
   if (flashRed) {
-    ctx.globalAlpha = 0.85;
+    ctx.globalAlpha = 0.9;
     ctx.strokeStyle = '#ff4d6d';
-    ctx.lineWidth = 3.2;
+    ctx.lineWidth = 3.8;
     ctx.beginPath();
-    ctx.arc(0, 0, radius + 7, 0, Math.PI * 2);
+    ctx.arc(0, 0, radius + 8, 0, Math.PI * 2);
     ctx.stroke();
   }
 
@@ -1442,7 +1506,6 @@ export function drawBoltHead(ctx, x, y, radius, colorId, spinAngle, dimmed, flas
 }
 
 export function drawToolboxesAndBuffer(ctx, font, metrics) {
-  // 1. Active 2 Toolboxes
   for (let b = 0; b < 2; b++) {
     const rect = metrics.boxes[b];
     const box = game.activeBoxes[b];
@@ -1450,7 +1513,7 @@ export function drawToolboxesAndBuffer(ctx, font, metrics) {
     if (!box) {
       ctx.globalAlpha = 0.28;
       ctx.fillStyle = '#0f172a';
-      roundRectPath(ctx, rect.x, rect.y, rect.w, rect.h, 16);
+      roundRectPath(ctx, rect.x, rect.y, rect.w, rect.h, 18);
       ctx.fill();
       ctx.strokeStyle = '#334155';
       ctx.lineWidth = 1.5;
@@ -1469,107 +1532,99 @@ export function drawToolboxesAndBuffer(ctx, font, metrics) {
     ctx.scale(closeScale, closeScale);
     ctx.translate(-rect.w * 0.5, -rect.h * 0.5);
 
-    // Box shadow
-    ctx.globalAlpha = 0.5;
+    ctx.globalAlpha = 0.52;
     ctx.fillStyle = '#020617';
-    roundRectPath(ctx, 0, 5, rect.w, rect.h, 16);
+    roundRectPath(ctx, 0, 6, rect.w, rect.h, 18);
     ctx.fill();
 
-    // Box casing
-    ctx.globalAlpha = 0.94;
+    ctx.globalAlpha = 0.95;
     ctx.fillStyle = '#111827';
-    roundRectPath(ctx, 0, 0, rect.w, rect.h, 16);
+    roundRectPath(ctx, 0, 0, rect.w, rect.h, 18);
     ctx.fill();
 
-    // Top color header strip
     ctx.fillStyle = col.main;
-    roundRectPath(ctx, 3, 3, rect.w - 6, 24, 12);
+    roundRectPath(ctx, 3, 3, rect.w - 6, 30, 14);
     ctx.fill();
 
-    // Neon border
-    ctx.lineWidth = box.closing ? 3.2 : 2.2;
+    ctx.lineWidth = box.closing ? 3.4 : 2.4;
     ctx.strokeStyle = box.closing ? '#ffffff' : col.light;
-    roundRectPath(ctx, 0, 0, rect.w, rect.h, 16);
+    roundRectPath(ctx, 0, 0, rect.w, rect.h, 18);
     ctx.stroke();
 
-    // Header label
     ctx.fillStyle = '#08101d';
-    ctx.font = 'bold 14px ' + font;
+    ctx.font = 'bold 18px ' + font;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(col.name + '箱 ' + box.filled + '/3', rect.w * 0.5, 15);
+    ctx.fillText(col.name + ' ' + box.filled + '/3', rect.w * 0.5, 18);
 
-    // 3 Screw sockets inside toolbox
-    const spacing = Math.min(46, rect.w * 0.27);
+    const spacing = Math.min(50, rect.w * 0.27);
     const startX = rect.w * 0.5 - spacing;
-    const slotY = rect.h * 0.63;
+    const slotY = rect.h * 0.66;
     for (let s = 0; s < 3; s++) {
       const sx = startX + s * spacing;
-      ctx.globalAlpha = 0.85;
+      ctx.globalAlpha = 0.88;
       ctx.fillStyle = '#030712';
       ctx.beginPath();
-      ctx.arc(sx, slotY, 15, 0, Math.PI * 2);
+      ctx.arc(sx, slotY, 16.5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.8;
       ctx.strokeStyle = col.dark;
       ctx.stroke();
 
       if (s < box.filled) {
-        drawBoltHead(ctx, sx, slotY, 13.5, box.colorId, 0, false, false);
+        drawBoltHead(ctx, sx, slotY, 15, box.colorId, 0, false, false, false);
       }
     }
 
     ctx.restore();
   }
 
-  // Next box queue badge
   if (metrics.nextPreview && game.boxQueue.length > 0) {
     const np = metrics.nextPreview;
     const nextCol = SCREW_COLORS[game.boxQueue[0]] || SCREW_COLORS[0];
     ctx.save();
-    ctx.globalAlpha = 0.9;
+    ctx.globalAlpha = 0.92;
     ctx.fillStyle = '#0f172a';
-    roundRectPath(ctx, np.x, np.y, np.w, np.h, 12);
+    roundRectPath(ctx, np.x, np.y, np.w, np.h, 14);
     ctx.fill();
     ctx.strokeStyle = nextCol.main;
-    ctx.lineWidth = 1.8;
+    ctx.lineWidth = 2.0;
     ctx.stroke();
 
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = 'bold 11px ' + font;
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = 'bold 14px ' + font;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    ctx.fillText('下一箱', np.x + np.w * 0.5, np.y + 5);
+    ctx.fillText('下箱', np.x + np.w * 0.5, np.y + 5);
 
     ctx.fillStyle = nextCol.main;
     ctx.beginPath();
-    ctx.arc(np.x + np.w * 0.5, np.y + 30, 8, 0, Math.PI * 2);
+    ctx.arc(np.x + np.w * 0.5, np.y + 34, 9.5, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#e2e8f0';
-    ctx.font = 'bold 10px ' + font;
-    ctx.fillText('+' + game.boxQueue.length, np.x + np.w * 0.5, np.y + 42);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 13px ' + font;
+    ctx.fillText('+' + game.boxQueue.length, np.x + np.w * 0.5, np.y + 47);
     ctx.restore();
   }
 
-  // 2. Spare Buffer Holes Bar (5 or 7 holes centered!)
   const centers = metrics.spareCenters;
   if (centers && centers.length > 0) {
     const first = centers[0];
     const last = centers[centers.length - 1];
-    const barPadX = 28;
+    const barPadX = 30;
     const barX = first.x - barPadX;
     const barW = last.x - first.x + barPadX * 2;
-    const barY = first.y - 21;
-    const barH = 42;
+    const barY = first.y - 23;
+    const barH = 46;
 
     ctx.save();
-    ctx.globalAlpha = 0.86;
+    ctx.globalAlpha = 0.88;
     ctx.fillStyle = '#0f172a';
-    roundRectPath(ctx, barX, barY, barW, barH, 21);
+    roundRectPath(ctx, barX, barY, barW, barH, 23);
     ctx.fill();
 
     const warn = game.bufferFullWarnT > 0;
-    ctx.lineWidth = warn ? 2.6 : 1.6;
+    ctx.lineWidth = warn ? 3.0 : 1.8;
     ctx.strokeStyle = warn ? '#ff4d6d' : '#334155';
     ctx.stroke();
 
@@ -1579,9 +1634,9 @@ export function drawToolboxesAndBuffer(ctx, font, metrics) {
       ctx.globalAlpha = 0.95;
       ctx.fillStyle = '#020617';
       ctx.beginPath();
-      ctx.arc(c.x, c.y, 14, 0, Math.PI * 2);
+      ctx.arc(c.x, c.y, 15.5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 1.6;
       ctx.strokeStyle = '#475569';
       ctx.stroke();
 
@@ -1590,7 +1645,7 @@ export function drawToolboxesAndBuffer(ctx, font, metrics) {
         ctx.save();
         ctx.translate(c.x, c.y);
         ctx.scale(scScale, scScale);
-        drawBoltHead(ctx, 0, 0, 12.8, sp.colorId, 0, false, false);
+        drawBoltHead(ctx, 0, 0, 14, sp.colorId, 0, false, false, false);
         ctx.restore();
       }
     }
@@ -1612,14 +1667,12 @@ function drawAcrylicPlate(ctx, pl, scale, stCx, stCy) {
   const h = pl.thick;
   const r = pl.rad;
 
-  // 1. Soft layer drop shadow
   ctx.globalAlpha = 0.34 * pl.alpha;
   ctx.fillStyle = '#020617';
   roundRectPath(ctx, -w * 0.5 + 3, -h * 0.5 + 10 + pl.layer * 3, w, h, r);
   ctx.fill();
 
-  // 2. Translucent glowing neon acrylic body
-  const baseAlpha = pl.flashT > 0 ? 0.68 : (0.38 + pl.layer * 0.05);
+  const baseAlpha = pl.flashT > 0 ? 0.66 : (0.36 + pl.layer * 0.05);
   ctx.globalAlpha = baseAlpha * pl.alpha;
   const grad = ctx.createLinearGradient(-w * 0.5, -h * 0.5, w * 0.5, h * 0.5);
   grad.addColorStop(0, tint.edge);
@@ -1629,15 +1682,13 @@ function drawAcrylicPlate(ctx, pl, scale, stCx, stCy) {
   roundRectPath(ctx, -w * 0.5, -h * 0.5, w, h, r);
   ctx.fill();
 
-  // 3. Diagonal glass sheen highlight bar
   ctx.globalAlpha = 0.20 * pl.alpha;
   ctx.fillStyle = tint.hi;
   roundRectPath(ctx, -w * 0.44, -h * 0.40, w * 0.88, h * 0.28, r * 0.5);
   ctx.fill();
 
-  // 4. Crisp neon acrylic outer & inner bevel strokes
   ctx.globalAlpha = 0.94 * pl.alpha;
-  ctx.lineWidth = pl.flashT > 0 ? 4.2 : 2.8;
+  ctx.lineWidth = pl.flashT > 0 ? 4.4 : 3.0;
   ctx.strokeStyle = pl.flashT > 0 ? '#ffffff' : tint.edge;
   roundRectPath(ctx, -w * 0.5, -h * 0.5, w, h, r);
   ctx.stroke();
@@ -1648,19 +1699,18 @@ function drawAcrylicPlate(ctx, pl, scale, stCx, stCy) {
   roundRectPath(ctx, -w * 0.5 + 3.5, -h * 0.5 + 3.5, w - 7, h - 7, Math.max(4, r - 3.5));
   ctx.stroke();
 
-  // 5. Machined metallic grommet rings at every bolt hole on this plate
   for (let i = 0; i < pl.holes.length; i++) {
     const hole = pl.holes[i];
-    ctx.globalAlpha = 0.82 * pl.alpha;
+    ctx.globalAlpha = 0.84 * pl.alpha;
     ctx.fillStyle = '#090d16';
     ctx.beginPath();
-    ctx.arc(hole.lx, hole.ly, 14.5, 0, Math.PI * 2);
+    ctx.arc(hole.lx, hole.ly, 16, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.lineWidth = 2.2;
     ctx.strokeStyle = tint.edge;
     ctx.beginPath();
-    ctx.arc(hole.lx, hole.ly, 16.5, 0, Math.PI * 2);
+    ctx.arc(hole.lx, hole.ly, 18.5, 0, Math.PI * 2);
     ctx.stroke();
   }
 
@@ -1673,11 +1723,9 @@ export function drawStageBoard(ctx, font, stage) {
   const size = stage.size;
   const scale = stage.scale;
 
-  // 1. Concentric Holographic Display Backplate & Toy Capsule
   ctx.save();
   const outerR = size * 0.48;
 
-  // Outer titanium mounting plate shadow & rim
   ctx.globalAlpha = 0.62;
   ctx.fillStyle = '#020617';
   ctx.beginPath();
@@ -1694,7 +1742,6 @@ export function drawStageBoard(ctx, font, stage) {
   ctx.arc(cx, cy, outerR + 4, 0, Math.PI * 2);
   ctx.fill();
 
-  // Glowing cyber energy ring around capsule
   const accent = game.toy ? game.toy.accent : '#00f5d4';
   const pulse = 0.78 + 0.22 * Math.sin(game.timePhase * 3.2);
   ctx.globalAlpha = game.won ? 0.98 : 0.68 * pulse;
@@ -1711,7 +1758,6 @@ export function drawStageBoard(ctx, font, stage) {
   ctx.arc(cx, cy, outerR - 18, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Celebration radial light burst behind rescued figure!
   if (game.won) {
     ctx.save();
     ctx.translate(cx, cy);
@@ -1730,7 +1776,6 @@ export function drawStageBoard(ctx, font, stage) {
     ctx.restore();
   }
 
-  // 2. Draw the 3D Collectible Art-Toy Figure inside the capsule!
   const toyImg = game.toy ? images.toys[game.toy.id] : images.toys[0];
   const bobY = Math.sin(game.timePhase * 2.4) * 4 * scale;
   const winBounce = game.won
@@ -1748,7 +1793,6 @@ export function drawStageBoard(ctx, font, stage) {
       drawToySize
     );
   } else {
-    // Instant fallback silhouette while lazy toy decodes
     ctx.globalAlpha = 0.55;
     ctx.fillStyle = accent;
     ctx.beginPath();
@@ -1756,7 +1800,6 @@ export function drawStageBoard(ctx, font, stage) {
     ctx.fill();
   }
 
-  // Subtle holographic dome reflection arc while plates still lock the capsule
   if (!game.won) {
     ctx.globalAlpha = 0.22;
     ctx.lineWidth = 5;
@@ -1768,7 +1811,6 @@ export function drawStageBoard(ctx, font, stage) {
   }
   ctx.restore();
 
-  // 3. Draw Multi-Layer Neon Acrylic Plates & Screws Layer by Layer (0 -> 1 -> 2)
   for (let layer = 0; layer <= 2; layer++) {
     for (let i = 0; i < game.plates.length; i++) {
       const pl = game.plates[i];
@@ -1781,22 +1823,23 @@ export function drawStageBoard(ctx, font, stage) {
       if (sc.layer !== layer || sc.state === 'gone') continue;
       const wp = boardToDesign(sc.x, sc.y);
       const blocked = sc.state === 'pinned' && findBlockingPlate(sc) !== null;
+      const matchOpen = !blocked && sc.state === 'pinned' && isColorOpenInActiveBoxes(sc.colorId);
       const popScale = sc.state === 'unscrewing' ? 1 + (sc.popT / 0.14) * 0.28 : 1;
       const liftY = sc.state === 'unscrewing' ? -(sc.popT / 0.14) * 12 : 0;
       drawBoltHead(
         ctx,
         wp.x,
         wp.y + liftY,
-        20.5 * scale * popScale,
+        24.0 * scale * popScale,
         sc.colorId,
         sc.spin,
         blocked,
-        sc.blockedFlash > 0
+        sc.blockedFlash > 0,
+        matchOpen
       );
     }
   }
 
-  // Draw currently free-falling plates on top so their drop feels dramatic
   for (let i = 0; i < game.plates.length; i++) {
     const pl = game.plates[i];
     if (pl.falling && !pl.dropped) {
@@ -1804,17 +1847,15 @@ export function drawStageBoard(ctx, font, stage) {
     }
   }
 
-  // 4. Draw Flying Bolts arcing into Toolboxes / Spare Holes
   for (let i = 0; i < game.flyingBolts.length; i++) {
     const fb = game.flyingBolts[i];
     const u = Math.min(1, fb.t / fb.dur);
     const inv = 1 - u;
     const x = inv * inv * fb.x0 + 2 * inv * u * fb.cx + u * u * fb.x1;
     const y = inv * inv * fb.y0 + 2 * inv * u * fb.cy + u * u * fb.y1;
-    drawBoltHead(ctx, x, y, 16.5, fb.colorId, -u * 12.0, false, false);
+    drawBoltHead(ctx, x, y, 18.0, fb.colorId, -u * 12.0, false, false, false);
   }
 
-  // 5. Particles & Floating Feedback Texts
   for (let i = 0; i < game.particles.length; i++) {
     const pt = game.particles[i];
     const alpha = Math.max(0, 1 - pt.life / pt.maxLife);
@@ -1827,19 +1868,19 @@ export function drawStageBoard(ctx, font, stage) {
     ctx.restore();
   }
 
-  for (let i = 0; i < game.floatingTexts.length; i++) {
-    const ft = game.floatingTexts[i];
+  for (let i = game.floatingTexts.length; i > 0; i--) {
+    const ft = game.floatingTexts[i - 1];
     const u = ft.life / ft.maxLife;
     ctx.save();
     ctx.globalAlpha = Math.max(0, 1 - u * u);
-    ctx.font = 'bold 20px ' + font;
+    ctx.font = 'bold 25px ' + font;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 4.5;
     ctx.strokeStyle = '#020617';
-    ctx.strokeText(ft.text, ft.x, ft.y - u * 34);
+    ctx.strokeText(ft.text, ft.x, ft.y - u * 36);
     ctx.fillStyle = ft.color;
-    ctx.fillText(ft.text, ft.x, ft.y - u * 34);
+    ctx.fillText(ft.text, ft.x, ft.y - u * 36);
     ctx.restore();
   }
 }
